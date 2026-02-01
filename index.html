@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Volleyball Live Scout</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    
+    <style>
+        :root {
+            --bg: #0f0f0f;
+            --card: #1a1a1a;
+            --accent: #ff9800; 
+            --blue: #2196f3; 
+            --text: #efefef;
+        }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0; padding: 10px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .container { width: 100%; max-width: 900px; }
+        
+        .live-indicator { 
+            color: #4caf50; 
+            font-size: 0.75em; 
+            text-align: center; 
+            margin-bottom: 10px;
+            letter-spacing: 1px;
+            font-weight: bold;
+        }
+
+        .tabs { display: flex; justify-content: center; margin-bottom: 15px; gap: 8px; }
+        .tab-btn {
+            padding: 12px; background: var(--card); border: 1px solid #333;
+            color: var(--text); cursor: pointer; border-radius: 8px; flex: 1; font-weight: bold;
+        }
+        .tab-btn.active { border-bottom: 4px solid white; background: #222; }
+        .tab-eigen.active { border-color: var(--accent); color: var(--accent); }
+        .tab-gegner.active { border-color: var(--blue); color: var(--blue); }
+
+        .page { display: none; }
+        .page.active { display: block; }
+
+        .stats-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 15px;
+        }
+        .stat-card { background: var(--card); padding: 10px; border-radius: 8px; text-align: center; border-top: 3px solid #444; }
+        .stat-card h4 { margin: 0; font-size: 0.75em; color: #888; text-transform: uppercase; }
+        .val { font-size: 1.1em; font-weight: bold; display: block; margin-top: 5px; }
+
+        .control-box {
+            background: var(--card); padding: 15px; border-radius: 12px; flex: 1;
+            display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px;
+        }
+        input {
+            background: #252525; border: 1px solid #444; color: white;
+            padding: 8px; width: 85%; border-radius: 4px; margin-bottom: 5px; text-align: center;
+        }
+
+        .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        button { padding: 15px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; color: white; font-size: 1em; }
+        
+        .btn-ace { background-color: #2e7d32; }
+        .btn-press { background-color: #ef6c00; }
+        .btn-easy { background-color: #f9a825; color: black; }
+        .btn-err { background-color: #c62828; }
+
+        .btn-opp-3 { background-color: #1565c0; }
+        .btn-opp-2 { background-color: #1e88e5; }
+        .btn-opp-1 { background-color: #64b5f6; color: black; }
+        .btn-opp-0 { background-color: #bbdefb; color: black; }
+
+        .history {
+            background: var(--card); padding: 15px; border-radius: 12px;
+            max-height: 250px; overflow-y: auto; margin-top: 20px; border: 1px solid #333;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+        td { padding: 10px; border-bottom: 1px solid #333; }
+        .tag-aufschlag { color: var(--accent); }
+        .tag-annahme { color: var(--blue); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="live-indicator">● LIVE-SYNC AKTIV</div>
+    
+    <div class="tabs">
+        <button class="tab-btn tab-eigen active" onclick="openPage('service')">🚀 Unser Aufschlag</button>
+        <button class="tab-btn tab-gegner" onclick="openPage('reception')">🛡️ Gegner Annahme</button>
+    </div>
+
+    <div id="service" class="page active">
+        <div class="stats-grid">
+            <div class="stat-card" style="border-color: var(--accent)"><h4>Asse</h4><span id="stat-asse" class="val">0</span></div>
+            <div class="stat-card" style="border-color: var(--accent)"><h4>Fehler</h4><span id="stat-err" class="val">0</span></div>
+            <div class="stat-card" style="border-color: var(--accent)"><h4>Effizienz</h4><span id="stat-eff" class="val">0%</span></div>
+        </div>
+
+        <div class="control-box">
+            <div class="btn-grid">
+                <button class="btn-ace" onclick="sendService('Ass', 3)">Ass (3)</button>
+                <button class="btn-press" onclick="sendService('Druckvoll', 2)">Druckvoll (2)</button>
+                <button class="btn-easy" onclick="sendService('Leicht', 1)">Leicht (1)</button>
+                <button class="btn-err" onclick="sendService('Fehler', 0)">Fehler (0)</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="reception" class="page">
+        <div class="stats-grid">
+            <div class="stat-card" style="border-color: #f44336"><h4>Ziel</h4><span id="weak-link" class="val">-</span></div>
+            <div class="stat-card" style="border-color: #4caf50"><h4>Beste</h4><span id="strong-link" class="val">-</span></div>
+            <div class="stat-card" style="border-color: var(--blue)"><h4>Gegner Ø</h4><span id="opp-avg" class="val">0.00</span></div>
+        </div>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <script>
+                for(let i=1; i<=3; i++) {
+                    document.write(`
+                        <div class="control-box" style="border-top: 3px solid var(--blue); min-width: 200px;">
+                            <input type="text" id="opp${i}-name" value="Gegner ${i}">
+                            <div class="btn-grid" style="grid-template-columns: 1fr;">
+                                <button class="btn-opp-3" onclick="sendOpp(${i}, 3, 'Perfekt')">3</button>
+                                <button class="btn-opp-2" onclick="sendOpp(${i}, 2, 'Gut')">2</button>
+                                <button class="btn-opp-1" onclick="sendOpp(${i}, 1, 'Schwach')">1</button>
+                                <button class="btn-opp-0" onclick="sendOpp(${i}, 0, 'Fehler')">0</button>
+                            </div>
+                        </div>
+                    `);
+                }
+            </script>
+        </div>
+    </div>
+
+    <div class="history">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="margin:0; font-size: 1em; color: #888;">Live-Log</h3>
+            <button onclick="clearData()" style="background:#333; font-size:0.7em; padding:5px 10px;">Daten löschen</button>
+        </div>
+        <table><tbody id="log"></tbody></table>
+    </div>
+</div>
+
+<script>
+    // Deine Firebase Config
+    const firebaseConfig = {
+      apiKey: "AIzaSyD_kvk7FKAVH7-1-1H6kkQHtc27QaTP8sE",
+      authDomain: "volleyballlivescout.firebaseapp.com",
+      databaseURL: "https://volleyballlivescout-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "volleyballlivescout",
+      storageBucket: "volleyballlivescout.firebasestorage.app",
+      messagingSenderId: "786016978317",
+      appId: "1:786016978317:web:477ccf3fde5a1694c6a9c4",
+      measurementId: "G-6YK6003X7Q"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    function openPage(id) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        event.currentTarget.classList.add('active');
+    }
+
+    function sendService(type, val) {
+        db.ref('match/service').push({ type, val, time: Date.now() });
+    }
+
+    function sendOpp(num, val, label) {
+        const name = document.getElementById(`opp${num}-name`).value;
+        db.ref('match/reception').push({ num, name, val, label, time: Date.now() });
+    }
+
+    function clearData() {
+        if(confirm("Alle Live-Daten löschen?")) db.ref('match').remove();
+    }
+
+    // Datenempfang und UI Update
+    db.ref('match').on('value', (snapshot) => {
+        const data = snapshot.val() || {};
+        const log = document.getElementById('log');
+        log.innerHTML = "";
+
+        // Service Stats
+        let sAsse = 0, sErr = 0, sTotal = 0, sPoints = 0;
+        const services = data.service || {};
+        Object.values(services).sort((a,b) => b.time - a.time).forEach(s => {
+            sTotal++; sPoints += s.val;
+            if(s.val === 3) sAsse++;
+            if(s.val === 0) sErr++;
+            log.insertRow().innerHTML = `<td class="tag-aufschlag">🚀 Aufschlag</td><td>${s.type}</td>`;
+        });
+
+        document.getElementById('stat-asse').innerText = sAsse;
+        document.getElementById('stat-err').innerText = sErr;
+        document.getElementById('stat-eff').innerText = sTotal > 0 ? ((sPoints / (sTotal * 3)) * 100).toFixed(0) + "%" : "0%";
+
+        // Reception Stats
+        const receptions = data.reception || {};
+        let opps = { 1: {p:0, c:0}, 2: {p:0, c:0}, 3: {p:0, c:0} };
+        Object.values(receptions).sort((a,b) => b.time - a.time).forEach(r => {
+            if(opps[r.num]) { opps[r.num].p += r.val; opps[r.num].c++; }
+            log.insertRow().innerHTML = `<td class="tag-annahme">🛡️ Gegner: ${r.name}</td><td>${r.label}</td>`;
+        });
+
+        let tP = 0, tC = 0, wName = "-", wAvg = 4, bName = "-", bAvg = -1;
+        for(let i=1; i<=3; i++) {
+            if(opps[i].c > 0) {
+                tP += opps[i].p; tC += opps[i].c;
+                let avg = opps[i].p / opps[i].c;
+                if(avg < wAvg) { wAvg = avg; wName = document.getElementById(`opp${i}-name`).value; }
+                if(avg > bAvg) { bAvg = avg; bName = document.getElementById(`opp${i}-name`).value; }
+            }
+        }
+        document.getElementById('opp-avg').innerText = tC > 0 ? (tP / tC).toFixed(2) : "0.00";
+        document.getElementById('weak-link').innerText = wName;
+        document.getElementById('strong-link').innerText = bName;
+    });
+</script>
+</body>
+</html>
